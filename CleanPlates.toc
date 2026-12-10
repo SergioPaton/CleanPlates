@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: CleanPlates
+## Author: Sergio
+## Version: 0.1.0
+## Notes: Addon para personalizar placas de nombre en World of Warcraft: Forever
+LoadOnDemand: false
