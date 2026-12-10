@@ -3,4 +3,6 @@
 ## Author: Sergio
 ## Version: 0.1.0
 ## Notes: Addon para personalizar placas de nombre en World of Warcraft: Forever
-LoadOnDemand: false
+## AllowLoadGameType: standard, camelot
+## LoadOnDemand: 0
+CleanPlates.lua
