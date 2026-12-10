@@ -1,4 +1,6 @@
 local addonName, ns = ...
+local addon = ns or {}
+addon[addonName] = addon
 
 -- CONFIGuración de apariencia y colores
 local CONFIG = {
@@ -10,6 +12,10 @@ local CONFIG = {
     colorFriendly = { r = 0.1, g = 0.8, b = 0.1, a = 1 },
     colorTarget = { r = 1.0, g = 1.0, b = 0.0, a = 1 },
 }
+
+local function SetBarColor(healthBar, color)
+    healthBar:SetStatusBarColor(color.r, color.g, color.b, color.a)
+end
 
 local function ApplyNamePlateStyle(healthBar)
     if healthBar.cpStyled then return end
@@ -69,16 +75,16 @@ local function UpdateNamePlateColor(healthBar, unitId)
 
     -- Prioridad: objetivo actual
     if UnitIsUnit(unitId, "target") then
-        healthBar:SetStatusBarColor(CONFIG.colorTarget.r, CONFIG.colorTarget.g, CONFIG.colorTarget.b, CONFIG.colorTarget.a)
+        SetBarColor(healthBar, CONFIG.colorTarget)
         return
     end
 
     if reaction == 4 then -- amistoso
-        healthBar:SetStatusBarColor(CONFIG.colorFriendly.r, CONFIG.colorFriendly.g, CONFIG.colorFriendly.b, CONFIG.colorFriendly.a)
+        SetBarColor(healthBar, CONFIG.colorFriendly)
     elseif reaction == 3 then -- neutral
-        healthBar:SetStatusBarColor(CONFIG.colorNeutral.r, CONFIG.colorNeutral.g, CONFIG.colorNeutral.b, CONFIG.colorNeutral.a)
+        SetBarColor(healthBar, CONFIG.colorNeutral)
     else -- hostil (1-2)
-        healthBar:SetStatusBarColor(CONFIG.colorHostile.r, CONFIG.colorHostile.g, CONFIG.colorHostile.b, CONFIG.colorHostile.a)
+        SetBarColor(healthBar, CONFIG.colorHostile)
     end
 end
 
@@ -110,7 +116,8 @@ cpFrame:SetScript("OnEvent", function(self, event, ...)
 end)
 
 -- Comando slash /cp
-SLASH_CLEANPLATES1 = "/cp"
-SlashCmdList["CLEANPLATES"] = function()
+local SLASH_CLEANPLATES1 = "/cp"
+rawset(_G, "SLASH_CLEANPLATES1", SLASH_CLEANPLATES1)
+rawset(SlashCmdList, "CLEANPLATES", function()
     print("CleanPlates activo - " .. CONFIG.width .. "x" .. CONFIG.height)
-end
+end)
