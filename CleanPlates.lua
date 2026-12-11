@@ -7,14 +7,28 @@ local CONFIG = {
     barTexture = "Interface\\TargetingFrame\\UI-StatusBar",
     width = 130,
     height = 14,
-    colorHostile = { r = 0.85, g = 0.1, b = 0.1, a = 1 },
+    colorHostile = { r = 0.15, g = 0.45, b = 0.95, a = 1 },
     colorNeutral = { r = 0.95, g = 0.9, b = 0.1, a = 1 },
     colorFriendly = { r = 0.1, g = 0.8, b = 0.1, a = 1 },
     colorTarget = { r = 1.0, g = 1.0, b = 0.0, a = 1 },
 }
 
+-- Registro de placas visibles: unitId -> namePlate
+local visibleNamePlates = {}
+
 local function SetBarColor(healthBar, color)
+    healthBar.cpColor = color
+    healthBar.cpApplyingColor = true
     healthBar:SetStatusBarColor(color.r, color.g, color.b, color.a)
+    healthBar.cpApplyingColor = nil
+end
+
+local function EnsureBackground(healthBar)
+    if healthBar.cpBackground then return end
+    local bg = healthBar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(true)
+    bg:SetColorTexture(0, 0, 0, 0.6)
+    healthBar.cpBackground = bg
 end
 
 local function ApplyNamePlateStyle(healthBar)
@@ -24,13 +38,8 @@ local function ApplyNamePlateStyle(healthBar)
     healthBar:SetStatusBarTexture(CONFIG.barTexture)
     healthBar:SetSize(CONFIG.width, CONFIG.height)
 
-    -- Fondo oscuro detrás de la barra
-    local parent = healthBar:GetParent()
-    if not parent.cpBackground then
-        parent.cpBackground = parent:CreateTexture(nil, "BACKGROUND")
-        parent.cpBackground:SetAllPoints(true)
-        parent.cpBackground:SetColorTexture(0, 0, 0, 0.6)
-    end
+    -- Fondo oscuro detrás de la barra (anclado a la barra)
+    EnsureBackground(healthBar)
 
     -- Borde de 1 píxel (4 texturas OVERLAY)
     if not healthBar.cpBorderCreated then
@@ -44,23 +53,35 @@ local function ApplyNamePlateStyle(healthBar)
 
         healthBar.cpBottom = healthBar:CreateTexture(nil, "OVERLAY")
         healthBar.cpBottom:SetPoint("BOTTOMLEFT", healthBar, "BOTTOMLEFT", -1, -1)
-        healthBar.cpBottom:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", 1, -1)
+        healthBar.cpBottom:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", -1, -1)
         healthBar.cpBottom:SetHeight(1)
         healthBar.cpBottom:SetColorTexture(borderColor.r, borderColor.g, borderColor.b, borderColor.a)
 
         healthBar.cpLeft = healthBar:CreateTexture(nil, "OVERLAY")
         healthBar.cpLeft:SetPoint("TOPLEFT", healthBar, "TOPLEFT", -1, -1)
-        healthBar.cpLeft:SetPoint("BOTTOMLEFT", healthBar, "BOTTOMLEFT", 1, -1)
+        healthBar.cpLeft:SetPoint("BOTTOMLEFT", healthBar, "BOTTOMLEFT", -1, -1)
         healthBar.cpLeft:SetWidth(1)
         healthBar.cpLeft:SetColorTexture(borderColor.r, borderColor.g, borderColor.b, borderColor.a)
 
         healthBar.cpRight = healthBar:CreateTexture(nil, "OVERLAY")
-        healthBar.cpRight:SetPoint("TOPRIGHT", healthBar, "TOPRIGHT", 1, -1)
+        healthBar.cpRight:SetPoint("TOPRIGHT", healthBar, "TOPRIGHT", 1, 1)
         healthBar.cpRight:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", -1, -1)
         healthBar.cpRight:SetWidth(1)
         healthBar.cpRight:SetColorTexture(borderColor.r, borderColor.g, borderColor.b, borderColor.a)
 
         healthBar.cpBorderCreated = true
+    end
+
+    -- Hook de seguridad sobre SetStatusBarColor
+    if not healthBar.cpColorHooked then
+        hooksecurefunc(healthBar, "SetStatusBarColor", function(self)
+            if self.cpApplyingColor then return end
+            local color = self.cpColor
+            if color then
+                SetBarColor(self, color)
+            end
+        end)
+        healthBar.cpColorHooked = true
     end
 
     healthBar.cpStyled = true
@@ -79,12 +100,28 @@ local function UpdateNamePlateColor(healthBar, unitId)
         return
     end
 
-    if reaction == 4 then -- amistoso
+    if reaction >= 5 then
         SetBarColor(healthBar, CONFIG.colorFriendly)
-    elseif reaction == 3 then -- neutral
+    elseif reaction == 4 then
         SetBarColor(healthBar, CONFIG.colorNeutral)
-    else -- hostil (1-2)
+    else
         SetBarColor(healthBar, CONFIG.colorHostile)
+    end
+end
+
+local function GetHealthBar(namePlate)
+    if not namePlate then return nil end
+    if namePlate.UnitFrame then
+        return namePlate.UnitFrame.healthBar or namePlate.UnitFrame.HealthBar
+    end
+    return namePlate.healthBar or namePlate.HealthBar
+end
+
+local function RefreshPlate(plate, unitId)
+    local healthBar = GetHealthBar(plate)
+    if healthBar then
+        ApplyNamePlateStyle(healthBar)
+        UpdateNamePlateColor(healthBar, unitId)
     end
 end
 
@@ -94,23 +131,36 @@ cpFrame:RegisterEvent("UNIT_HEALTH")
 cpFrame:RegisterEvent("UNIT_FACTION")
 cpFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
 
-cpFrame:SetScript("OnEvent", function(self, event, ...)
+cpFrame:SetScript("OnEvent", function(_, event, ...)
     local arg1 = ...
     if event == "NAME_PLATE_UNIT_ADDED" then
-        local namePlate = C_NamePlate.GetNamePlateForUnit(arg1)
+        local unitId = arg1
+        local namePlate = C_NamePlate.GetNamePlateForUnit(unitId)
         if namePlate then
-            local healthBar = namePlate.HealthBar or namePlate.healthBar
+            visibleNamePlates[unitId] = namePlate
+            local healthBar = GetHealthBar(namePlate)
             if healthBar then
                 ApplyNamePlateStyle(healthBar)
+                UpdateNamePlateColor(healthBar, unitId)
             end
         end
-    elseif event == "UNIT_HEALTH" or event == "UNIT_FACTION" or event == "PLAYER_TARGET_CHANGED" then
-        local namePlate = C_NamePlate.GetNamePlateForUnit(arg1)
+    elseif event == "UNIT_HEALTH" or event == "UNIT_FACTION" then
+        local unitId = arg1
+        local namePlate = C_NamePlate.GetNamePlateForUnit(unitId)
         if namePlate then
-            local healthBar = namePlate.HealthBar or namePlate.healthBar
+            local healthBar = GetHealthBar(namePlate)
             if healthBar and healthBar.cpStyled then
-                UpdateNamePlateColor(healthBar, arg1)
+                UpdateNamePlateColor(healthBar, unitId)
             end
+        end
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        local targetUnit = "target"
+        local targetPlate = C_NamePlate.GetNamePlateForUnit(targetUnit)
+        if targetPlate then
+            RefreshPlate(targetPlate, targetUnit)
+        end
+        for plateUnit, plate in pairs(visibleNamePlates) do
+            RefreshPlate(plate, plateUnit)
         end
     end
 end)
